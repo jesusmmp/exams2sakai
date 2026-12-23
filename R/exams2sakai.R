@@ -368,7 +368,7 @@ exams2sakai <- function(file, n = 1L, nsamp = NULL, dir = ".",
 
 ## Split schoice/mchoice solution into correct and incorrect Sakai feedback.
 ## Preserves multi-line solutions and defaults to identical feedback when no
-## '+' separator is present outside math expressions.
+## '+' separator is present outside math expressions or HTML tags.
 .split_sakai_feedback <- function(xsolution) {
   if (is.null(xsolution) || length(xsolution) == 0L) {
     return(list(correct = NULL, incorrect = NULL))
@@ -376,15 +376,17 @@ exams2sakai <- function(file, n = 1L, nsamp = NULL, dir = ".",
 
   xsol <- paste(xsolution, collapse = "\n")
 
-  ## Mask math expressions so mathematical '+' is not treated as a separator.
+  ## Mask math expressions and HTML tags so '+' inside math or attributes is
+  ## not treated as a feedback separator.
   masked <- xsol
-  math_patterns <- c(
+  mask_patterns <- c(
     "(?s)<math\\b[^>]*>.*?</math>",
     "(?s)<span\\b[^>]*class=[\"'][^\"']*\\bmath\\b[^\"']*[\"'][^>]*>.*?</span>",
     "(?s)\\\\\\(.*?\\\\\\)",
-    "(?s)\\\\\\[.*?\\\\\\]"
+    "(?s)\\\\\\[.*?\\\\\\]",
+    "(?s)<[A-Za-z/!][^>]*>"
   )
-  for (pat in math_patterns) {
+  for (pat in mask_patterns) {
     m <- gregexpr(pat, masked, perl = TRUE)
     regmatches(masked, m) <- lapply(regmatches(masked, m), function(s) {
       strrep(" ", nchar(s))
@@ -405,13 +407,13 @@ exams2sakai <- function(file, n = 1L, nsamp = NULL, dir = ".",
   }
 
   if (grepl("<p(?:\\s[^>]*)?>\\s*$", correct, perl = TRUE)) {
-    correct <- sub("\\n?<p(?:\\s[^>]*)?>\\s*$", "", correct, perl = TRUE)
+    correct <- sub("\\r?\\n?<p(?:\\s[^>]*)?>\\s*$", "", correct, perl = TRUE)
   } else if (count_matches("<p(?:\\s[^>]*)?>", correct) > count_matches("</p>", correct, fixed = TRUE)) {
     correct <- paste0(correct, "</p>")
   }
 
   if (grepl("^\\s*</p>", incorrect, perl = TRUE)) {
-    incorrect <- sub("^\\s*</p>\\n?", "", incorrect, perl = TRUE)
+    incorrect <- sub("^\\s*</p>\\r?\\n?", "", incorrect, perl = TRUE)
   } else if (count_matches("</p>", incorrect, fixed = TRUE) > count_matches("<p(?:\\s[^>]*)?>", incorrect)) {
     incorrect <- paste0("<p>", incorrect)
   }

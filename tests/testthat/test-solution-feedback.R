@@ -5,32 +5,33 @@ test_that("multi-line schoice and mchoice solutions preserve all lines in both f
   dir.create(tdir)
   on.exit(unlink(tdir, recursive = TRUE), add = TRUE)
 
-  exm <- list(
-    exam1 = list(
-      list(
-        question = "<p>A question</p>",
-        questionlist = c("A", "B", "C"),
-        solution = c("<p>First line of feedback", "Second line of feedback</p>"),
-        solutionlist = NULL,
-        metainfo = list(
-          type = "schoice",
-          name = "test",
-          solution = c(TRUE, FALSE, FALSE),
-          length = 3L
-        ),
-        supplements = character(0)
+  for (qtype in c("schoice", "mchoice")) {
+    exm <- list(
+      exam1 = list(
+        list(
+          question = "<p>A question</p>",
+          questionlist = c("A", "B", "C"),
+          solution = c("<p>First line of feedback", "Second line of feedback</p>"),
+          solutionlist = NULL,
+          metainfo = list(
+            type = qtype,
+            name = "test",
+            solution = c(TRUE, FALSE, FALSE),
+            length = 3L
+          ),
+          supplements = character(0)
+        )
       )
     )
-  )
 
-  exams2sakai(exm, name = "exam_schoice", dir = tdir, zip = FALSE, converter = "ttm", template = tpl)
-  doc <- xml2::read_xml(file.path(tdir, "exam_schoice.xml"))
-  correct_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='Correct']//mattext"))
-  incorrect_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='InCorrect']//mattext"))
+    exams2sakai(exm, name = paste0("exam_", qtype), dir = tdir, zip = FALSE, converter = "ttm", template = tpl)
+    doc <- xml2::read_xml(file.path(tdir, paste0("exam_", qtype, ".xml")))
+    correct_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='Correct']//mattext"))
+    incorrect_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='InCorrect']//mattext"))
 
-  expect_match(correct_fb, "First line of feedback\nSecond line of feedback", fixed = TRUE)
-  expect_match(incorrect_fb, "First line of feedback\nSecond line of feedback", fixed = TRUE)
-  expect_false(grepl("<p>NA", incorrect_fb, fixed = TRUE))
+    expect_equal(trimws(correct_fb), "<p>First line of feedback\nSecond line of feedback</p>")
+    expect_equal(trimws(incorrect_fb), "<p>First line of feedback\nSecond line of feedback</p>")
+  }
 })
 
 test_that("relfreq mchoice exercise preserves full multi-line solution without NA", {
@@ -115,14 +116,59 @@ test_that("mathematical '+' inside math expressions does not split solution feed
     )
   )
 
+  expected <- paste(
+    "<p>Line 1: <span class=\"math inline\">\\(y_i = \\beta_0 + \\beta_1 x_i\\)</span>",
+    "Line 2 with <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mrow><mn>1</mn><mo>+</mo><mn>1</mn></mrow></math></p>",
+    sep = "\n"
+  )
+
   exams2sakai(exm, name = "exam_math", dir = tdir, zip = FALSE, converter = "ttm", template = tpl)
   doc <- xml2::read_xml(file.path(tdir, "exam_math.xml"))
   correct_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='Correct']//mattext"))
   incorrect_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='InCorrect']//mattext"))
 
-  expect_match(correct_fb, "Line 2 with", fixed = TRUE)
-  expect_match(incorrect_fb, "Line 1:", fixed = TRUE)
-  expect_match(incorrect_fb, "Line 2 with", fixed = TRUE)
+  expect_equal(trimws(correct_fb), expected)
+  expect_equal(trimws(incorrect_fb), expected)
+})
+
+test_that("'+' inside HTML tags and attributes does not split solution feedback", {
+  skip_if_not_installed("tth")
+  tpl <- system.file("xml", "qtisakai.xml", package = "exams2sakai")
+  tdir <- tempfile()
+  dir.create(tdir)
+  on.exit(unlink(tdir, recursive = TRUE), add = TRUE)
+
+  sol_html <- c(
+    "<p>See <img src=\"data:image/png;base64,abc+def+ghi==\" alt=\"plot\"/>",
+    "and <a href=\"https://example.com/?a=1+2\">details</a>.</p>"
+  )
+  expected <- paste(sol_html, collapse = "\n")
+
+  exm <- list(
+    exam1 = list(
+      list(
+        question = "<p>A plot question</p>",
+        questionlist = c("A", "B"),
+        solution = sol_html,
+        solutionlist = NULL,
+        metainfo = list(
+          type = "mchoice",
+          name = "html_attr_test",
+          solution = c(TRUE, FALSE),
+          length = 2L
+        ),
+        supplements = character(0)
+      )
+    )
+  )
+
+  exams2sakai(exm, name = "exam_html_attr", dir = tdir, zip = FALSE, converter = "ttm", template = tpl)
+  doc <- xml2::read_xml(file.path(tdir, "exam_html_attr.xml"))
+  correct_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='Correct']//mattext"))
+  incorrect_fb <- xml2::xml_text(xml2::xml_find_first(doc, ".//itemfeedback[@ident='InCorrect']//mattext"))
+
+  expect_equal(trimws(correct_fb), expected)
+  expect_equal(trimws(incorrect_fb), expected)
 })
 
 test_that("standalone '+' paragraph and plain-text '+' split without broken tags", {
@@ -169,6 +215,25 @@ test_that("standalone '+' paragraph and plain-text '+' split without broken tags
     "Correct line 1\nCorrect line 2")
   expect_equal(trimws(xml2::xml_text(xml2::xml_find_first(doc_txt, ".//itemfeedback[@ident='InCorrect']//mattext"))),
     "Incorrect line 1\nIncorrect line 2")
+
+  exm_crlf <- list(
+    exam1 = list(
+      list(
+        question = "<p>Q</p>",
+        questionlist = c("A", "B"),
+        solution = "<p>Correct</p>\r\n<p>+</p>\r\n<p>Incorrect</p>",
+        solutionlist = NULL,
+        metainfo = list(type = "schoice", name = "crlf_test", solution = c(TRUE, FALSE), length = 2L),
+        supplements = character(0)
+      )
+    )
+  )
+  exams2sakai(exm_crlf, name = "exam_crlf", dir = tdir, zip = FALSE, converter = "ttm", template = tpl)
+  doc_crlf <- xml2::read_xml(file.path(tdir, "exam_crlf.xml"))
+  expect_equal(trimws(xml2::xml_text(xml2::xml_find_first(doc_crlf, ".//itemfeedback[@ident='Correct']//mattext"))),
+    "<p>Correct</p>")
+  expect_equal(trimws(xml2::xml_text(xml2::xml_find_first(doc_crlf, ".//itemfeedback[@ident='InCorrect']//mattext"))),
+    "<p>Incorrect</p>")
 })
 
 test_that("empty, NULL, and num solutions produce valid feedback without NA", {
