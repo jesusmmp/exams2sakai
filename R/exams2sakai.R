@@ -208,8 +208,9 @@ exams2sakai <- function(file, n = 1L, nsamp = NULL, dir = ".",
           
       } else{
         if ((type == "schoice") || (type == "mchoice")) {
-          comcor <- paste0(strsplit(xsolution, "+", fixed = TRUE)[[1]][1], "</p>")
-          comincor <- paste0("<p>", strsplit(xsolution, "+", fixed = TRUE)[[1]][2])
+          fb <- .split_sakai_feedback(xsolution)
+          comcor <- fb$correct
+          comincor <- fb$incorrect
         }
         else {
           comcor <- xsolution
@@ -362,6 +363,62 @@ exams2sakai <- function(file, n = 1L, nsamp = NULL, dir = ".",
 
 .empty_text <- function(x) {
   is.null(x) || anyNA(x) || all(grepl("^[[:space:]]*$", x))
+}
+
+
+## Split schoice/mchoice solution into correct and incorrect Sakai feedback.
+## Preserves multi-line solutions and defaults to identical feedback when no
+## '+' separator is present outside math expressions or HTML tags.
+.split_sakai_feedback <- function(xsolution) {
+  if (is.null(xsolution) || length(xsolution) == 0L) {
+    return(list(correct = NULL, incorrect = NULL))
+  }
+
+  xsol <- paste(xsolution, collapse = "\n")
+
+  ## Mask math expressions and HTML tags so '+' inside math or attributes is
+  ## not treated as a feedback separator.
+  masked <- xsol
+  mask_patterns <- c(
+    "(?s)<math\\b[^>]*>.*?</math>",
+    "(?s)<span\\b[^>]*class=[\"'][^\"']*\\bmath\\b[^\"']*[\"'][^>]*>.*?</span>",
+    "(?s)\\\\\\(.*?\\\\\\)",
+    "(?s)\\\\\\[.*?\\\\\\]",
+    "(?s)<[A-Za-z/!][^>]*>"
+  )
+  for (pat in mask_patterns) {
+    m <- gregexpr(pat, masked, perl = TRUE)
+    regmatches(masked, m) <- lapply(regmatches(masked, m), function(s) {
+      strrep(" ", nchar(s))
+    })
+  }
+
+  pos <- regexpr("+", masked, fixed = TRUE)
+  if (pos < 0L) {
+    return(list(correct = xsol, incorrect = xsol))
+  }
+
+  correct <- substr(xsol, 1L, pos - 1L)
+  incorrect <- substr(xsol, pos + 1L, nchar(xsol))
+
+  count_matches <- function(pat, txt, fixed = FALSE) {
+    m <- gregexpr(pat, txt, perl = !fixed, fixed = fixed)[[1L]]
+    if (m[1L] < 0L) 0L else length(m)
+  }
+
+  if (grepl("<p(?:\\s[^>]*)?>\\s*$", correct, perl = TRUE)) {
+    correct <- sub("\\r?\\n?<p(?:\\s[^>]*)?>\\s*$", "", correct, perl = TRUE)
+  } else if (count_matches("<p(?:\\s[^>]*)?>", correct) > count_matches("</p>", correct, fixed = TRUE)) {
+    correct <- paste0(correct, "</p>")
+  }
+
+  if (grepl("^\\s*</p>", incorrect, perl = TRUE)) {
+    incorrect <- sub("^\\s*</p>\\r?\\n?", "", incorrect, perl = TRUE)
+  } else if (count_matches("</p>", incorrect, fixed = TRUE) > count_matches("<p(?:\\s[^>]*)?>", incorrect)) {
+    incorrect <- paste0("<p>", incorrect)
+  }
+
+  list(correct = correct, incorrect = incorrect)
 }
 
 

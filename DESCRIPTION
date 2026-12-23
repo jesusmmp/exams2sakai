@@ -68,7 +68,7 @@ Imports:
   stringi (>= 1.4.6),
   xml2 (>= 1.2.5)
 Suggests:
-  knitr, rmarkdown
+  knitr, rmarkdown, testthat
 URL: https://github.com/jesusmmp/exams2sakai
 BugReports: https://github.com/jesusmmp/exams2sakai/issues
 Encoding: UTF-8
